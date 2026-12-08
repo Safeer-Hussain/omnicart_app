@@ -111,7 +111,9 @@ This backlog defines the 25 granular engineering sprints executed autonomously b
   - Relational `exchange_rates` SQLite storage schema and `FxRepository` Clean Architecture pattern registered in `get_it`.
   - Multi-currency cycle switcher integrated into `adaptive_scaffold.dart` and `recruiter_debug_drawer.dart`.
   - Automated test suite (`test/unit/fx_repository_test.dart`) expanding automated matrix to 44 tests.
-- [ ] **Sprint 29: In-Store Self-Checkout Barcode Batch Cart Mode**
-  - Bulk scanning queue in POS scanner for fast queue-busting in physical stores.
+- [x] **Sprint 29: In-Store Self-Checkout Barcode Batch Cart Mode**
+  - Bulk scanning queue in POS scanner (`BatchScanItem`, `BatchScanRepository`, SQLite `batch_scan_queue` persistence) for fast queue-busting in physical stores.
+  - Auto-queuing UPC scans, validated manual UPC lookup (`submitManualUpc`), per-item quantity steppers, and atomic batch commit to Smart Cart (`BatchScanQueueCard`).
+  - SQLite auxiliary table migration safety (`onOpen` + `onCreate`) and automated unit/repository/widget test suites (`barcode_pos_notifier_test.dart`, `batch_scan_repository_test.dart`, `batch_scan_queue_test.dart`) expanding automated matrix to 51 tests.
 - [ ] **Sprint 30: End-to-End Enterprise Stress Testing & Offline Simulation**
   - Stress testing with 500+ simulated SKUs and synthetic network drops.

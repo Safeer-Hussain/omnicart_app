@@ -5,6 +5,20 @@ All notable changes to the OmniCart platform are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.2+3] - 2026-12-08
+
+### Added
+- In-Store Self-Checkout Barcode Batch Cart Mode (`BatchScanItem`, `BatchScanRepository`, SQLite `batch_scan_queue` table) for fast physical-store queue-busting.
+- Auto-queuing UPC scan pipeline and validated manual/wedge UPC entry (`submitManualUpc`) with inline error handling inside `BarcodePosNotifier`.
+- Interactive `BatchScanQueueCard` UI with batch mode toggle, per-SKU quantity steppers, live batch subtotal, and atomic commit-to-cart action.
+- Automatic auxiliary table migration in `AppDatabase` (`onOpen`) for `cold_chain_logs`, `exchange_rates`, and `batch_scan_queue`.
+- Comprehensive unit, SQLite persistence (`sqflite_common_ffi`), and portrait/360dp-landscape widget tests (`batch_scan_repository_test.dart`, `batch_scan_queue_test.dart`).
+
+### Changed
+- Incremented release version to `1.0.2+3`.
+- Updated autonomous backlog marking Sprint 29 complete (51 automated quality gate tests passing).
+- Improved responsive narrow-pane safety in `BarcodePosView` using `LayoutBuilder` bounds alongside `Orientation`.
+
 ## [1.0.1+2] - 2026-11-18
 
 ### Added

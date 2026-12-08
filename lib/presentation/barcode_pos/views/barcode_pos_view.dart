@@ -6,6 +6,7 @@ import '../../../core/utils/app_feedback.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../cart_checkout/notifiers/cart_notifier.dart';
 import '../notifiers/barcode_pos_notifier.dart';
+import '../widgets/batch_scan_queue_card.dart';
 import '../widgets/laser_reticle_painter.dart';
 import '../widgets/telemetry_strip.dart';
 
@@ -27,6 +28,11 @@ class _BarcodePosViewState extends ConsumerState<BarcodePosView>
       vsync: this,
       duration: const Duration(milliseconds: 1600),
     )..repeat(reverse: true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(barcodePosProvider.notifier).loadBatchQueue();
+      }
+    });
   }
 
   @override
@@ -51,28 +57,41 @@ class _BarcodePosViewState extends ConsumerState<BarcodePosView>
         heroTag: 'fab_scan_upc_barcode',
         backgroundColor: colorScheme.primary,
         foregroundColor: colorScheme.onPrimary,
-        icon: const Icon(Icons.qr_code_scanner),
-        label: const Text('Scan UPC Barcode'),
+        icon: Icon(
+          posState.isBatchModeEnabled
+              ? Icons.playlist_add
+              : Icons.qr_code_scanner,
+        ),
+        label: Text(
+          posState.isBatchModeEnabled
+              ? 'Scan Next to Batch'
+              : 'Scan UPC Barcode',
+        ),
         onPressed: () {
           ref.read(barcodePosProvider.notifier).scanUpcBarcode();
         },
       ),
       body: SafeArea(
-        child: isLandscape
-            ? _buildLandscapeLayout(
-                context,
-                ref,
-                colorScheme,
-                posState,
-                currency,
-              )
-            : _buildPortraitLayout(
-                context,
-                ref,
-                colorScheme,
-                posState,
-                currency,
-              ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final useTwoPane = isLandscape && constraints.maxWidth >= 540;
+            return useTwoPane
+                ? _buildLandscapeLayout(
+                    context,
+                    ref,
+                    colorScheme,
+                    posState,
+                    currency,
+                  )
+                : _buildPortraitLayout(
+                    context,
+                    ref,
+                    colorScheme,
+                    posState,
+                    currency,
+                  );
+          },
+        ),
       ),
     );
   }
@@ -85,6 +104,7 @@ class _BarcodePosViewState extends ConsumerState<BarcodePosView>
     AppCurrency currency,
   ) {
     return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       children: [
         // Live Telemetry Strip
@@ -106,6 +126,10 @@ class _BarcodePosViewState extends ConsumerState<BarcodePosView>
           _buildEmptyScannerPlaceholder(colorScheme, posState),
         ],
 
+        const SizedBox(height: 16),
+
+        // In-Store Self-Checkout Batch Queue
+        BatchScanQueueCard(posState: posState, currency: currency),
         const SizedBox(height: 16),
 
         // Native Hardware Testing Actions
@@ -134,6 +158,7 @@ class _BarcodePosViewState extends ConsumerState<BarcodePosView>
         Expanded(
           flex: 1,
           child: ListView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             children: [
               TelemetryStrip(
@@ -152,10 +177,11 @@ class _BarcodePosViewState extends ConsumerState<BarcodePosView>
 
         VerticalDivider(color: colorScheme.outlineVariant, width: 1),
 
-        // Right Pane: Scanned SKU Result & Hardware Actions
+        // Right Pane: Scanned SKU Result, Batch Queue & Hardware Actions
         Expanded(
           flex: 1,
           child: ListView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             children: [
               if (posState.matchedProduct != null) ...[
@@ -169,6 +195,8 @@ class _BarcodePosViewState extends ConsumerState<BarcodePosView>
               ] else ...[
                 _buildEmptyScannerPlaceholder(colorScheme, posState),
               ],
+              const SizedBox(height: 12),
+              BatchScanQueueCard(posState: posState, currency: currency),
               const SizedBox(height: 12),
               _buildHardwareActionButtons(
                 context,
@@ -274,22 +302,30 @@ class _BarcodePosViewState extends ConsumerState<BarcodePosView>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  'MATCHED SKU: ${product.upcBarcode}',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    color: colorScheme.onPrimaryContainer,
+              Flexible(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'MATCHED SKU: ${product.upcBarcode}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
                   ),
                 ),
               ),
               IconButton(
+                visualDensity: VisualDensity.compact,
                 icon: const Icon(Icons.close, size: 18),
                 onPressed: () {
                   ref.read(barcodePosProvider.notifier).clearScan();
@@ -323,65 +359,130 @@ class _BarcodePosViewState extends ConsumerState<BarcodePosView>
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'OmniCart POS Price',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: colorScheme.onSurfaceVariant,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'OmniCart POS Price',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                    Text(
-                      formattedPrice,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w900,
+                      Text(
+                        formattedPrice,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w900,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      '${product.competitorName} Price',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: colorScheme.onSurfaceVariant,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        '${product.competitorName} Price',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                    Text(
-                      formattedComp,
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: colorScheme.onSurfaceVariant,
-                        decoration: TextDecoration.lineThrough,
+                      Text(
+                        formattedComp,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: colorScheme.onSurfaceVariant,
+                          decoration: TextDecoration.lineThrough,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 12),
 
-          // 1-Tap Add to Cart
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: FilledButton.icon(
-              onPressed: () {
-                ref.read(cartProvider.notifier).addToCart(product);
-                AppFeedback.showSuccess(
-                  context,
-                  'Added ${product.name} to cart.',
-                );
-              },
-              icon: const Icon(Icons.add_shopping_cart, size: 18),
-              label: Text('Add Scanned Item to Cart ($formattedPrice)'),
-            ),
+          // 1-Tap Add to Cart & Add to Batch Queue
+          Row(
+            children: [
+              Expanded(
+                child: SizedBox(
+                  height: 44,
+                  child: FilledButton(
+                    onPressed: () {
+                      ref.read(cartProvider.notifier).addToCart(product);
+                      AppFeedback.showSuccess(
+                        context,
+                        'Added ${product.name} to cart.',
+                      );
+                    },
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(Icons.add_shopping_cart, size: 16),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Add ($formattedPrice)',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: SizedBox(
+                  height: 44,
+                  child: OutlinedButton(
+                    onPressed: () {
+                      ref
+                          .read(barcodePosProvider.notifier)
+                          .enqueueProductToBatch(
+                            product,
+                            barcode:
+                                posState.scannedBarcode ?? product.upcBarcode,
+                          );
+                      AppFeedback.showInfo(
+                        context,
+                        'Queued ${product.name} into self-checkout batch.',
+                      );
+                    },
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.playlist_add, size: 16),
+                        SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Batch',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

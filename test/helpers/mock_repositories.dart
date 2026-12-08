@@ -2,6 +2,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:omni_cart_app/core/constants/seeded_catalog.dart';
 import 'package:omni_cart_app/core/di/injection.dart';
 import 'package:omni_cart_app/core/platform/pos_hardware_bridge.dart';
+import 'package:omni_cart_app/domain/entities/batch_scan_item.dart';
 import 'package:omni_cart_app/domain/entities/cart_item.dart';
 import 'package:omni_cart_app/domain/entities/cold_chain_log.dart';
 import 'package:omni_cart_app/domain/entities/delivery_address.dart';
@@ -9,6 +10,7 @@ import 'package:omni_cart_app/domain/entities/exchange_rate.dart';
 import 'package:omni_cart_app/domain/entities/order.dart';
 import 'package:omni_cart_app/domain/entities/product.dart';
 import 'package:omni_cart_app/domain/entities/review.dart';
+import 'package:omni_cart_app/domain/repositories/batch_scan_repository.dart';
 import 'package:omni_cart_app/domain/repositories/cart_repository.dart';
 import 'package:omni_cart_app/domain/repositories/catalog_repository.dart';
 import 'package:omni_cart_app/domain/repositories/cold_chain_repository.dart';
@@ -183,6 +185,33 @@ class MockFxRepository implements FxRepository {
   }
 }
 
+class MockBatchScanRepository implements BatchScanRepository {
+  List<BatchScanItem> queue = [];
+
+  @override
+  Future<List<BatchScanItem>> getQueueItems() async => List.from(queue);
+
+  @override
+  Future<void> upsertQueueItem(BatchScanItem item) async {
+    final idx = queue.indexWhere((i) => i.id == item.id);
+    if (idx != -1) {
+      queue[idx] = item;
+    } else {
+      queue.insert(0, item);
+    }
+  }
+
+  @override
+  Future<void> removeQueueItem(String id) async {
+    queue.removeWhere((i) => i.id == id);
+  }
+
+  @override
+  Future<void> clearQueue() async {
+    queue.clear();
+  }
+}
+
 void registerMockServices() {
   SharedPreferences.setMockInitialValues({});
   if (sl.isRegistered<CatalogRepository>()) {
@@ -209,6 +238,11 @@ void registerMockServices() {
     sl.unregister<FxRepository>();
   }
   sl.registerSingleton<FxRepository>(MockFxRepository());
+
+  if (sl.isRegistered<BatchScanRepository>()) {
+    sl.unregister<BatchScanRepository>();
+  }
+  sl.registerSingleton<BatchScanRepository>(MockBatchScanRepository());
 
   if (!sl.isRegistered<PosHardwareBridge>()) {
     sl.registerSingleton<PosHardwareBridge>(PosHardwareBridge());

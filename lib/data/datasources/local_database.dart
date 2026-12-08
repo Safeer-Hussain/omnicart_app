@@ -4,6 +4,7 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/constants/seeded_catalog.dart';
+import '../../domain/entities/batch_scan_item.dart';
 import '../../domain/entities/cart_item.dart';
 import '../../domain/entities/cold_chain_log.dart';
 import '../../domain/entities/delivery_address.dart';
@@ -33,7 +34,46 @@ class AppDatabase {
     final dbPath = await getDatabasesPath();
     final path = join(dbPath, filePath);
 
-    return await openDatabase(path, version: 1, onCreate: _createDB);
+    return await openDatabase(
+      path,
+      version: 1,
+      onCreate: _createDB,
+      onOpen: _ensureAuxiliaryTables,
+    );
+  }
+
+  Future<void> _ensureAuxiliaryTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cold_chain_logs (
+        id TEXT PRIMARY KEY,
+        warehouse_zone TEXT NOT NULL,
+        sensor_id TEXT NOT NULL,
+        temperature_celsius REAL NOT NULL,
+        is_deviation INTEGER NOT NULL,
+        active_pickers INTEGER NOT NULL,
+        timestamp INTEGER NOT NULL,
+        status TEXT NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS exchange_rates (
+        code TEXT PRIMARY KEY,
+        symbol TEXT NOT NULL,
+        rate_to_usd REAL NOT NULL,
+        last_updated INTEGER NOT NULL
+      )
+    ''');
+
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS batch_scan_queue (
+        id TEXT PRIMARY KEY,
+        product_id TEXT NOT NULL,
+        scanned_barcode TEXT NOT NULL,
+        quantity INTEGER NOT NULL,
+        scanned_at INTEGER NOT NULL
+      )
+    ''');
   }
 
   Future<void> _createDB(Database db, int version) async {
@@ -123,27 +163,7 @@ class AppDatabase {
       )
     ''');
 
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS cold_chain_logs (
-        id TEXT PRIMARY KEY,
-        warehouse_zone TEXT NOT NULL,
-        sensor_id TEXT NOT NULL,
-        temperature_celsius REAL NOT NULL,
-        is_deviation INTEGER NOT NULL,
-        active_pickers INTEGER NOT NULL,
-        timestamp INTEGER NOT NULL,
-        status TEXT NOT NULL
-      )
-    ''');
-
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS exchange_rates (
-        code TEXT PRIMARY KEY,
-        symbol TEXT NOT NULL,
-        rate_to_usd REAL NOT NULL,
-        last_updated INTEGER NOT NULL
-      )
-    ''');
+    await _ensureAuxiliaryTables(db);
   }
 
   Future<void> seedInitialData() async {
@@ -560,5 +580,50 @@ class AppDatabase {
     );
     if (rows.isEmpty) return null;
     return ExchangeRate.fromMap(rows.first);
+  }
+
+  // --- BATCH SCAN SELF-CHECKOUT QUEUE ---
+  Future<void> upsertBatchScanItem(BatchScanItem item) async {
+    final db = await database;
+    await db.insert(
+      'batch_scan_queue',
+      item.toDbMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<BatchScanItem>> getBatchScanItems() async {
+    final db = await database;
+    final rows = await db.query('batch_scan_queue', orderBy: 'scanned_at DESC');
+    final List<BatchScanItem> items = [];
+    for (final row in rows) {
+      final productId = row['product_id'] as String;
+      Product? product = await getProductById(productId);
+      product ??= SeededCatalog.initialProducts
+          .where((p) => p.id == productId)
+          .firstOrNull;
+      if (product != null) {
+        items.add(
+          BatchScanItem(
+            id: row['id'] as String,
+            product: product,
+            scannedBarcode: row['scanned_barcode'] as String,
+            quantity: (row['quantity'] as num).toInt(),
+            scannedAtMillis: (row['scanned_at'] as num).toInt(),
+          ),
+        );
+      }
+    }
+    return items;
+  }
+
+  Future<void> removeBatchScanItem(String id) async {
+    final db = await database;
+    await db.delete('batch_scan_queue', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> clearBatchScanQueue() async {
+    final db = await database;
+    await db.delete('batch_scan_queue');
   }
 }
