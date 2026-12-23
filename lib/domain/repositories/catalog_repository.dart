@@ -8,4 +8,6 @@ abstract class CatalogRepository {
   Future<void> toggleWishlist(String id, bool isWishlisted);
   Future<List<Review>> getReviews(String productId);
   Future<void> addReview(Review review);
+  Future<void> upsertProductsBatch(List<Product> products);
+  Future<int> clearStressProducts();
 }

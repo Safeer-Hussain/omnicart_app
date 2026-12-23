@@ -37,4 +37,14 @@ class CatalogRepositoryImpl implements CatalogRepository {
   Future<void> addReview(Review review) async {
     await database.insertReview(review);
   }
+
+  @override
+  Future<void> upsertProductsBatch(List<Product> products) async {
+    await database.insertProductsBatch(products);
+  }
+
+  @override
+  Future<int> clearStressProducts() async {
+    return await database.deleteStressProducts();
+  }
 }

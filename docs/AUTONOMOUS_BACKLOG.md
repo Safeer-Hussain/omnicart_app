@@ -115,5 +115,20 @@ This backlog defines the 25 granular engineering sprints executed autonomously b
   - Bulk scanning queue in POS scanner (`BatchScanItem`, `BatchScanRepository`, SQLite `batch_scan_queue` persistence) for fast queue-busting in physical stores.
   - Auto-queuing UPC scans, validated manual UPC lookup (`submitManualUpc`), per-item quantity steppers, and atomic batch commit to Smart Cart (`BatchScanQueueCard`).
   - SQLite auxiliary table migration safety (`onOpen` + `onCreate`) and automated unit/repository/widget test suites (`barcode_pos_notifier_test.dart`, `batch_scan_repository_test.dart`, `batch_scan_queue_test.dart`) expanding automated matrix to 51 tests.
-- [ ] **Sprint 30: End-to-End Enterprise Stress Testing & Offline Simulation**
-  - Stress testing with 500+ simulated SKUs and synthetic network drops.
+- [x] **Sprint 30: End-to-End Enterprise Stress Testing & Offline Simulation**
+  - Deterministic 500+ SKU stress catalog generator (`StressCatalogGenerator`) and SQLite batch upsert/cleanup (`insertProductsBatch`, `deleteStressProducts`) preserving base catalog SKUs.
+  - Synthetic offline drop (`prefSimulateOfflineDrop`) and packet drop rate (`prefPacketDropRate`) fault injection in `MockNetworkInterceptor` wired via `networkSimulationProvider` to `AdaptiveScaffold` and `RecruiterDebugDrawer`.
+  - End-to-end `EnterpriseStressRunner` and `StressTestNotifier` benchmarking SKU seeding, tail UPC lookup, sorting, batch queue stress, and offline SQLite recovery with automatic config restoration.
+  - Automated unit, SQLite FFI, and portrait/360dp-landscape widget tests (`enterprise_stress_test.dart`, `offline_stress_drawer_test.dart`) expanding automated matrix to 60 tests.
+
+## Phase 7: Retention, Returns & Merchant Intelligence (Sprints 31-35)
+- [ ] **Sprint 31: Split-Payment Loyalty Points & Store Wallet Credit Engine**
+  - Offline-first SQLite wallet ledger supporting redeemable reward points and split checkout tender.
+- [ ] **Sprint 32: Side-by-Side Product Spec Matrix Comparator**
+  - Multi-SKU comparison drawer highlighting price, rating, dark-store stock, and technical spec deltas.
+- [ ] **Sprint 33: Automated Restock Subscription Scheduler**
+  - Recurring quick-commerce replenishment cadence management persisted in local SQLite.
+- [ ] **Sprint 34: QR Return Authorization & Instant Refund Portal**
+  - Self-service return request workflow with barcode/QR RMA verification and refund status tracking.
+- [ ] **Sprint 35: Dynamic Bundle Discount Recommender**
+  - Rule-based co-purchase bundle suggestions computed from active cart SKUs and local order history.

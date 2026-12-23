@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/network/network_simulation_provider.dart';
 import '../../core/theme/theme_mode_provider.dart';
 import '../ai_copilot/views/ai_shopping_copilot_view.dart';
 import '../barcode_pos/views/barcode_pos_view.dart';
@@ -73,6 +74,10 @@ class _AdaptiveScaffoldState extends ConsumerState<AdaptiveScaffold> {
     final cartItemCount = ref.watch(cartProvider).totalItemCount;
     final currency = ref.watch(currencyProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final simulatedOffline = ref.watch(
+      networkSimulationProvider.select((s) => s.simulateOfflineDrop),
+    );
+    final showOfflineBanner = _isOffline || simulatedOffline;
 
     final isLandscape =
         MediaQuery.of(context).orientation == Orientation.landscape;
@@ -93,13 +98,17 @@ class _AdaptiveScaffoldState extends ConsumerState<AdaptiveScaffold> {
                 size: isLandscape ? 18 : 22,
               ),
               const SizedBox(width: 8),
-              Text(
-                AppConstants.appName,
-                style: TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontSize: isLandscape ? 14 : 18,
-                  letterSpacing: -0.5,
-                  color: colorScheme.onSurface,
+              Flexible(
+                child: Text(
+                  AppConstants.appName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: isLandscape ? 14 : 18,
+                    letterSpacing: -0.5,
+                    color: colorScheme.onSurface,
+                  ),
                 ),
               ),
               const SizedBox(width: 6),
@@ -174,7 +183,7 @@ class _AdaptiveScaffoldState extends ConsumerState<AdaptiveScaffold> {
         body: Column(
           children: [
             // Animated Offline Banner
-            if (_isOffline)
+            if (showOfflineBanner)
               AnimatedContainer(
                 duration: const Duration(milliseconds: 300),
                 width: double.infinity,
@@ -193,7 +202,9 @@ class _AdaptiveScaffoldState extends ConsumerState<AdaptiveScaffold> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Offline Catalog Mode - Browsing Cached SKUs, Wishlist & Saved Cart in Local SQLite',
+                        simulatedOffline
+                            ? 'Simulated Offline Drop Active - Serving Cached SKUs, Wishlist & Batch Cart from Local SQLite'
+                            : 'Offline Catalog Mode - Browsing Cached SKUs, Wishlist & Saved Cart in Local SQLite',
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,

@@ -4,6 +4,7 @@ import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/constants/seeded_catalog.dart';
+import '../../core/utils/stress_catalog_generator.dart';
 import '../../domain/entities/batch_scan_item.dart';
 import '../../domain/entities/cart_item.dart';
 import '../../domain/entities/cold_chain_log.dart';
@@ -177,31 +178,7 @@ class AppDatabase {
       final batch = db.batch();
 
       for (final p in SeededCatalog.initialProducts) {
-        batch.insert('products', {
-          'id': p.id,
-          'name': p.name,
-          'description': p.description,
-          'brand': p.brand,
-          'category': p.category,
-          'price_usd': p.priceUsd,
-          'original_price_usd': p.originalPriceUsd,
-          'rating': p.rating,
-          'review_count': p.reviewCount,
-          'is_flash_sale': p.isFlashSale ? 1 : 0,
-          'is_express': p.isExpressDelivery ? 1 : 0,
-          'dark_store_stock': p.darkStoreStock,
-          'aisle_location': p.aisleLocation,
-          'upc_barcode': p.upcBarcode,
-          'competitor_price_usd': p.competitorPriceUsd,
-          'competitor_name': p.competitorName,
-          'available_colors': jsonEncode(p.availableColors),
-          'available_sizes': jsonEncode(p.availableSizes),
-          'selected_color': p.selectedColor,
-          'selected_size': p.selectedSize,
-          'specs_json': jsonEncode(p.specs),
-          'image_asset': p.imageAsset,
-          'is_wishlisted': 0,
-        });
+        batch.insert('products', _productToMap(p));
 
         final initialReviews = SeededCatalog.initialReviewsForProduct(p.id);
         for (final r in initialReviews) {
@@ -244,6 +221,59 @@ class AppDatabase {
     );
     if (rows.isEmpty) return null;
     return _mapRowToProduct(rows.first);
+  }
+
+  Map<String, dynamic> _productToMap(Product p) {
+    return {
+      'id': p.id,
+      'name': p.name,
+      'description': p.description,
+      'brand': p.brand,
+      'category': p.category,
+      'price_usd': p.priceUsd,
+      'original_price_usd': p.originalPriceUsd,
+      'rating': p.rating,
+      'review_count': p.reviewCount,
+      'is_flash_sale': p.isFlashSale ? 1 : 0,
+      'is_express': p.isExpressDelivery ? 1 : 0,
+      'dark_store_stock': p.darkStoreStock,
+      'aisle_location': p.aisleLocation,
+      'upc_barcode': p.upcBarcode,
+      'competitor_price_usd': p.competitorPriceUsd,
+      'competitor_name': p.competitorName,
+      'available_colors': jsonEncode(p.availableColors),
+      'available_sizes': jsonEncode(p.availableSizes),
+      'selected_color': p.selectedColor,
+      'selected_size': p.selectedSize,
+      'specs_json': jsonEncode(p.specs),
+      'image_asset': p.imageAsset,
+      'is_wishlisted': p.isWishlisted ? 1 : 0,
+    };
+  }
+
+  /// Inserts or updates a batch of products inside a single SQLite transaction.
+  Future<void> insertProductsBatch(List<Product> products) async {
+    if (products.isEmpty) return;
+    final db = await database;
+    final batch = db.batch();
+    for (final p in products) {
+      batch.insert(
+        'products',
+        _productToMap(p),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Removes all synthesized stress-test SKUs while preserving base catalog items.
+  Future<int> deleteStressProducts() async {
+    final db = await database;
+    return await db.delete(
+      'products',
+      where: 'id LIKE ?',
+      whereArgs: ['${StressCatalogGenerator.stressIdPrefix}%'],
+    );
   }
 
   Future<void> updateWishlistStatus(String id, bool isWishlisted) async {

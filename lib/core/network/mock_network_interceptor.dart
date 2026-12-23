@@ -3,13 +3,20 @@ import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../constants/app_constants.dart';
 import '../../data/datasources/local_database.dart';
+import '../../domain/entities/product.dart';
+import '../constants/app_constants.dart';
 
 class MockNetworkInterceptor extends Interceptor {
   final AppDatabase database;
+  final Random _random;
+  final Future<List<Product>> Function()? productsLoader;
 
-  MockNetworkInterceptor({required this.database});
+  MockNetworkInterceptor({
+    required this.database,
+    Random? random,
+    this.productsLoader,
+  }) : _random = random ?? Random();
 
   @override
   Future<void> onRequest(
@@ -19,10 +26,42 @@ class MockNetworkInterceptor extends Interceptor {
     final prefs = await SharedPreferences.getInstance();
     final customLatency = prefs.getInt(AppConstants.prefSimulatedLatency);
     final force503 = prefs.getBool(AppConstants.prefForce503) ?? false;
+    final simulateOfflineDrop =
+        prefs.getBool(AppConstants.prefSimulateOfflineDrop) ?? false;
+    final packetDropRate = (prefs.getInt(AppConstants.prefPacketDropRate) ?? 0)
+        .clamp(0, 100);
 
-    // Configurable latency: default 400ms-850ms
-    final delayMs = customLatency ?? (400 + Random().nextInt(450));
-    await Future.delayed(Duration(milliseconds: delayMs));
+    // Configurable latency: default 400ms-850ms; 0ms skips delay for tests.
+    final delayMs = customLatency ?? (400 + _random.nextInt(450));
+    if (delayMs > 0) {
+      await Future.delayed(Duration(milliseconds: delayMs));
+    }
+
+    // Complete synthetic offline network drop simulation.
+    if (simulateOfflineDrop) {
+      handler.reject(
+        DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionError,
+          message:
+              'Synthetic offline network drop active (Stress Simulation Mode).',
+        ),
+      );
+      return;
+    }
+
+    // Probabilistic synthetic packet drop simulation (0-100%).
+    if (packetDropRate > 0 && _random.nextInt(100) < packetDropRate) {
+      handler.reject(
+        DioException(
+          requestOptions: options,
+          type: DioExceptionType.connectionTimeout,
+          message:
+              'Synthetic packet drop triggered ($packetDropRate% configured drop rate).',
+        ),
+      );
+      return;
+    }
 
     final path = options.path;
 
@@ -47,8 +86,10 @@ class MockNetworkInterceptor extends Interceptor {
       return;
     }
 
-    if (path == '/api/catalog') {
-      final products = await database.getProducts();
+    if (path == '/api/catalog' || path == '/api/stress/catalog') {
+      final products = productsLoader != null
+          ? await productsLoader!()
+          : await database.getProducts();
       final data = products
           .map(
             (p) => {
@@ -99,7 +140,11 @@ class MockNetworkInterceptor extends Interceptor {
   }
 }
 
-Dio createMockDio(AppDatabase database) {
+Dio createMockDio(
+  AppDatabase database, {
+  Random? random,
+  Future<List<Product>> Function()? productsLoader,
+}) {
   final dio = Dio(
     BaseOptions(
       baseUrl: 'https://api.omnicart.enterprise',
@@ -107,6 +152,12 @@ Dio createMockDio(AppDatabase database) {
       receiveTimeout: const Duration(seconds: 5),
     ),
   );
-  dio.interceptors.add(MockNetworkInterceptor(database: database));
+  dio.interceptors.add(
+    MockNetworkInterceptor(
+      database: database,
+      random: random,
+      productsLoader: productsLoader,
+    ),
+  );
   return dio;
 }

@@ -185,7 +185,7 @@ class CatalogNotifier extends Notifier<CatalogState> {
     String query,
     CatalogSort sort,
   ) {
-    var result = items;
+    var result = List<Product>.from(items);
 
     // Filter by Category
     if (category != 'All') {

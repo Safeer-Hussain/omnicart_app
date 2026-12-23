@@ -1,65 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/network/network_simulation_provider.dart';
 import '../../core/theme/theme_mode_provider.dart';
 import '../../core/utils/app_feedback.dart';
+import '../../core/utils/stress_catalog_generator.dart';
+import '../../domain/entities/stress_test_report.dart';
 import '../catalog/notifiers/catalog_notifier.dart';
+import 'stress_test_notifier.dart';
 
-class RecruiterDebugDrawer extends ConsumerStatefulWidget {
+class RecruiterDebugDrawer extends ConsumerWidget {
   const RecruiterDebugDrawer({super.key});
 
   @override
-  ConsumerState<RecruiterDebugDrawer> createState() =>
-      _RecruiterDebugDrawerState();
-}
-
-class _RecruiterDebugDrawerState extends ConsumerState<RecruiterDebugDrawer> {
-  int _latencyMs = 500;
-  bool _force503 = false;
-  bool _flashSaleActive = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadDebugSettings();
-  }
-
-  Future<void> _loadDebugSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      _latencyMs = prefs.getInt(AppConstants.prefSimulatedLatency) ?? 500;
-      _force503 = prefs.getBool(AppConstants.prefForce503) ?? false;
-      _flashSaleActive =
-          prefs.getBool(AppConstants.prefFlashSaleDiscount) ?? false;
-    });
-  }
-
-  Future<void> _updateLatency(int val) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(AppConstants.prefSimulatedLatency, val);
-    setState(() => _latencyMs = val);
-  }
-
-  Future<void> _toggleForce503(bool val) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(AppConstants.prefForce503, val);
-    setState(() => _force503 = val);
-  }
-
-  Future<void> _toggleFlashSale(bool val) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(AppConstants.prefFlashSaleDiscount, val);
-    setState(() => _flashSaleActive = val);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final currency = ref.watch(currencyProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final netSim = ref.watch(networkSimulationProvider);
+    final stressState = ref.watch(stressTestProvider);
 
     return Drawer(
       backgroundColor: colorScheme.surface,
@@ -121,7 +82,7 @@ class _RecruiterDebugDrawerState extends ConsumerState<RecruiterDebugDrawer> {
               ),
               trailing: Switch(
                 value: themeMode == ThemeMode.dark,
-                onChanged: (val) {
+                onChanged: (_) {
                   ref.read(themeModeProvider.notifier).toggleTheme();
                 },
               ),
@@ -159,26 +120,51 @@ class _RecruiterDebugDrawerState extends ConsumerState<RecruiterDebugDrawer> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Current latency: ${_latencyMs}ms',
+              'Current latency: ${netSim.simulatedLatencyMs}ms',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,
               ),
             ),
             Slider(
-              value: _latencyMs.toDouble(),
-              min: 100,
+              value: netSim.simulatedLatencyMs.toDouble(),
+              min: 0,
               max: 2000,
-              divisions: 19,
+              divisions: 20,
               activeColor: colorScheme.primary,
-              label: '${_latencyMs}ms',
-              onChanged: (val) => _updateLatency(val.toInt()),
+              label: '${netSim.simulatedLatencyMs}ms',
+              onChanged: (val) {
+                ref
+                    .read(networkSimulationProvider.notifier)
+                    .setLatencyMs(val.toInt());
+              },
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            Text(
+              'Synthetic packet drop rate: ${netSim.packetDropRatePercent}%',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ),
+            Slider(
+              value: netSim.packetDropRatePercent.toDouble(),
+              min: 0,
+              max: 100,
+              divisions: 20,
+              activeColor: colorScheme.error,
+              label: '${netSim.packetDropRatePercent}%',
+              onChanged: (val) {
+                ref
+                    .read(networkSimulationProvider.notifier)
+                    .setPacketDropRate(val.toInt());
+              },
+            ),
+
+            const SizedBox(height: 12),
             Divider(color: colorScheme.outlineVariant),
             const SizedBox(height: 12),
 
-            // Fault Injection: Force HTTP 503
+            // Fault Injection
             Text(
               'FAULT INJECTION & RESILIENCE',
               style: theme.textTheme.labelSmall?.copyWith(
@@ -191,6 +177,26 @@ class _RecruiterDebugDrawerState extends ConsumerState<RecruiterDebugDrawer> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
+                'Simulate Offline Network Drop',
+                style: theme.textTheme.bodyMedium,
+              ),
+              subtitle: Text(
+                'Force connection drops and trigger offline SQLite catalog banner',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              value: netSim.simulateOfflineDrop,
+              activeColor: colorScheme.error,
+              onChanged: (val) {
+                ref
+                    .read(networkSimulationProvider.notifier)
+                    .setSimulateOfflineDrop(val);
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
                 'Force HTTP 503 on Checkout',
                 style: theme.textTheme.bodyMedium,
               ),
@@ -200,11 +206,12 @@ class _RecruiterDebugDrawerState extends ConsumerState<RecruiterDebugDrawer> {
                   color: colorScheme.onSurfaceVariant,
                 ),
               ),
-              value: _force503,
+              value: netSim.force503,
               activeColor: colorScheme.error,
-              onChanged: _toggleForce503,
+              onChanged: (val) {
+                ref.read(networkSimulationProvider.notifier).setForce503(val);
+              },
             ),
-            const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(
@@ -212,26 +219,158 @@ class _RecruiterDebugDrawerState extends ConsumerState<RecruiterDebugDrawer> {
                 style: theme.textTheme.bodyMedium,
               ),
               subtitle: Text(
-                'Trigger instant 15% markdown across all catalog SKUs',
+                'Trigger instant 15% markdown flag across catalog config',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: colorScheme.onSurfaceVariant,
                 ),
               ),
-              value: _flashSaleActive,
+              value: netSim.flashSaleActive,
               activeColor: colorScheme.tertiary,
               onChanged: (val) {
-                _toggleFlashSale(val);
+                ref
+                    .read(networkSimulationProvider.notifier)
+                    .setFlashSaleActive(val);
                 ref.read(catalogProvider.notifier).loadCatalog();
                 AppFeedback.showInfo(
                   context,
                   val
-                      ? 'Simulated flash-sale markdown active!'
+                      ? 'Simulated flash-sale markdown active.'
                       : 'Standard pricing restored.',
                 );
               },
             ),
 
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
+            Divider(color: colorScheme.outlineVariant),
+            const SizedBox(height: 12),
+
+            // Enterprise Stress Harness (500+ SKUs)
+            Text(
+              'ENTERPRISE STRESS HARNESS (500+ SKUS)',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colorScheme.primary,
+                letterSpacing: 1.2,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: stressState.isRunning
+                    ? null
+                    : () async {
+                        final report = await ref
+                            .read(stressTestProvider.notifier)
+                            .runStressSuite();
+                        if (!context.mounted) return;
+                        if (report != null && report.passed) {
+                          AppFeedback.showSuccess(
+                            context,
+                            'Stress suite passed (${report.totalCatalogCount} SKUs).',
+                          );
+                        } else if (report != null) {
+                          AppFeedback.showWarning(
+                            context,
+                            report.summaryMessage,
+                          );
+                        } else {
+                          AppFeedback.showError(
+                            context,
+                            ref.read(stressTestProvider).errorMessage ??
+                                'Stress suite failed.',
+                          );
+                        }
+                      },
+                icon: stressState.isRunning
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.speed, size: 18),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    stressState.isRunning
+                        ? 'Running 500+ SKU Stress Test...'
+                        : 'Run Stress Test (500 SKUs & Drops)',
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: stressState.isRunning
+                        ? null
+                        : () async {
+                            final added = await ref
+                                .read(stressTestProvider.notifier)
+                                .injectStressSkus();
+                            await ref
+                                .read(catalogProvider.notifier)
+                                .loadCatalog();
+                            if (context.mounted && added > 0) {
+                              AppFeedback.showInfo(
+                                context,
+                                'Seeded $added stress SKUs into catalog.',
+                              );
+                            }
+                          },
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Seed ${StressCatalogGenerator.defaultStressSkuCount} SKUs',
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: stressState.isRunning
+                        ? null
+                        : () async {
+                            final removed = await ref
+                                .read(stressTestProvider.notifier)
+                                .restoreStandardCatalog();
+                            await ref
+                                .read(catalogProvider.notifier)
+                                .loadCatalog();
+                            if (context.mounted) {
+                              AppFeedback.showInfo(
+                                context,
+                                'Removed $removed stress SKUs.',
+                              );
+                            }
+                          },
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('Restore Catalog'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (stressState.lastReport != null) ...[
+              const SizedBox(height: 10),
+              _StressReportCard(report: stressState.lastReport!),
+            ],
+            if (stressState.errorMessage != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                stressState.errorMessage!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.error,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+
+            const SizedBox(height: 20),
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -259,7 +398,7 @@ class _RecruiterDebugDrawerState extends ConsumerState<RecruiterDebugDrawer> {
                     style: theme.textTheme.bodySmall,
                   ),
                   Text(
-                    'State Engine: Riverpod 2.6 (NotifierProvider)',
+                    'State Engine: Riverpod 3.5 (NotifierProvider)',
                     style: theme.textTheme.bodySmall,
                   ),
                   Text(
@@ -275,6 +414,75 @@ class _RecruiterDebugDrawerState extends ConsumerState<RecruiterDebugDrawer> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _StressReportCard extends StatelessWidget {
+  final StressTestReport report;
+
+  const _StressReportCard({required this.report});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final statusColor = report.passed ? colorScheme.primary : colorScheme.error;
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: statusColor),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                report.passed ? Icons.verified : Icons.error_outline,
+                size: 16,
+                color: statusColor,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  report.passed
+                      ? 'STRESS VERIFIED (${report.totalCatalogCount} SKUs)'
+                      : 'STRESS CHECK FAILED',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: statusColor,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Seed: ${report.seedDurationMs}ms | Read: ${report.queryDurationMs}ms | Sort: ${report.filterSortDurationMs}ms',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurface,
+            ),
+          ),
+          Text(
+            'Probes: ${report.networkAttempts} | Drops: ${report.networkDrops} (${report.dropRatePercent.toStringAsFixed(0)}%) | Fallbacks: ${report.offlineFallbacks}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          Text(
+            'Batch Queue Units: ${report.batchQueueUnitsProcessed}',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
       ),
     );
   }

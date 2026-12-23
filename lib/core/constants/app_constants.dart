@@ -1,6 +1,6 @@
 class AppConstants {
   static const String appName = 'OmniCart';
-  static const String appVersion = 'v2.4.0-enterprise';
+  static const String appVersion = '1.0.3+4';
   static const String darkStoreLocationName = 'Lahore Central Dark-Store A1';
   static const double darkStoreLatitude = 31.5204;
   static const double darkStoreLongitude = 74.3587;
@@ -19,5 +19,8 @@ class AppConstants {
   static const String prefCurrency = 'omnicart_currency';
   static const String prefSimulatedLatency = 'omnicart_simulated_latency';
   static const String prefForce503 = 'omnicart_force_503';
+  static const String prefSimulateOfflineDrop =
+      'omnicart_simulate_offline_drop';
+  static const String prefPacketDropRate = 'omnicart_packet_drop_rate';
   static const String prefFlashSaleDiscount = 'omnicart_flash_sale_discount';
 }

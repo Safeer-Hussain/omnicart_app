@@ -1,7 +1,10 @@
+import 'package:dio/dio.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:omni_cart_app/core/constants/seeded_catalog.dart';
 import 'package:omni_cart_app/core/di/injection.dart';
+import 'package:omni_cart_app/core/network/mock_network_interceptor.dart';
 import 'package:omni_cart_app/core/platform/pos_hardware_bridge.dart';
+import 'package:omni_cart_app/data/datasources/local_database.dart';
 import 'package:omni_cart_app/domain/entities/batch_scan_item.dart';
 import 'package:omni_cart_app/domain/entities/cart_item.dart';
 import 'package:omni_cart_app/domain/entities/cold_chain_log.dart';
@@ -63,6 +66,30 @@ class MockCatalogRepository implements CatalogRepository {
     final list = reviews[review.productId] ?? [];
     list.add(review);
     reviews[review.productId] = list;
+  }
+
+  @override
+  Future<void> upsertProductsBatch(List<Product> batch) async {
+    final indexById = <String, int>{};
+    for (var i = 0; i < products.length; i++) {
+      indexById[products[i].id] = i;
+    }
+    for (final product in batch) {
+      final existingIdx = indexById[product.id];
+      if (existingIdx != null) {
+        products[existingIdx] = product;
+      } else {
+        indexById[product.id] = products.length;
+        products.add(product);
+      }
+    }
+  }
+
+  @override
+  Future<int> clearStressProducts() async {
+    final before = products.length;
+    products.removeWhere((p) => p.id.startsWith('stress_sku_'));
+    return before - products.length;
   }
 }
 
@@ -217,7 +244,18 @@ void registerMockServices() {
   if (sl.isRegistered<CatalogRepository>()) {
     sl.unregister<CatalogRepository>();
   }
-  sl.registerSingleton<CatalogRepository>(MockCatalogRepository());
+  final mockCatalogRepo = MockCatalogRepository();
+  sl.registerSingleton<CatalogRepository>(mockCatalogRepo);
+
+  if (sl.isRegistered<Dio>()) {
+    sl.unregister<Dio>();
+  }
+  sl.registerSingleton<Dio>(
+    createMockDio(
+      AppDatabase.instance,
+      productsLoader: mockCatalogRepo.getProducts,
+    ),
+  );
 
   if (sl.isRegistered<CartRepository>()) {
     sl.unregister<CartRepository>();
